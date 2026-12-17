@@ -1,0 +1,120 @@
+{{- if .Values.gateway.enabled }}
+{{- $canary := .Values.vote.canary }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: vote
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" (dict "root" $ "app" "vote") | nindent 4 }}
+spec:
+  parentRefs:
+    - name: web
+      {{- if .Values.gateway.tls.redirect }}
+      sectionName: https
+      {{- end }}
+  hostnames:
+    - vote.{{ .Values.gateway.domain }}
+  rules:
+    # /results goes to the result app, which only knows the path "/".
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /results
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      backendRefs:
+        - name: result
+          port: 80
+    {{- if $canary.enabled }}
+    # Testers can always reach the canary by sending "x-canary: true".
+    - matches:
+        - headers:
+            - name: x-canary
+              value: "true"
+      backendRefs:
+        - name: vote-canary
+          port: 80
+    {{- end }}
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: vote
+          port: 80
+          {{- if $canary.enabled }}
+          weight: {{ sub 100 (int $canary.weight) }}
+        - name: vote-canary
+          port: 80
+          weight: {{ $canary.weight }}
+          {{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: result
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" (dict "root" $ "app" "result") | nindent 4 }}
+spec:
+  parentRefs:
+    - name: web
+      {{- if .Values.gateway.tls.redirect }}
+      sectionName: https
+      {{- end }}
+  hostnames:
+    - result.{{ .Values.gateway.domain }}
+  rules:
+    - backendRefs:
+        - name: result
+          port: 80
+---
+# The result page starts with several requests that must all reach the same Pod.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: result-sticky
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" (dict "root" $ "app" "result") | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: result
+  loadBalancer:
+    type: ConsistentHash
+    consistentHash:
+      type: Cookie
+      cookie:
+        name: result-pod
+        ttl: 1h
+{{- if .Values.gateway.tls.redirect }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" (dict "root" $ "app" "web") | nindent 4 }}
+spec:
+  parentRefs:
+    - name: web
+      sectionName: http
+  hostnames:
+    - vote.{{ .Values.gateway.domain }}
+    - result.{{ .Values.gateway.domain }}
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+{{- end }}
+{{- end }}

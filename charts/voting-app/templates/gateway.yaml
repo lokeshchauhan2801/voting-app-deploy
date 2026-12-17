@@ -1,0 +1,76 @@
+{{- if .Values.gateway.enabled }}
+# How Envoy Gateway runs the proxy for the Gateway below.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: web-proxy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" (dict "root" $ "app" "web") | nindent 4 }}
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDeployment:
+        replicas: {{ .Values.gateway.replicas }}
+      {{- if gt (int .Values.gateway.replicas) 1 }}
+      envoyPDB:
+        maxUnavailable: 1
+      {{- end }}
+      envoyService:
+        type: {{ .Values.gateway.serviceType }}
+        {{- if ne .Values.gateway.serviceType "ClusterIP" }}
+        # Accept traffic on every node, not only on nodes that run a proxy Pod.
+        externalTrafficPolicy: Cluster
+        {{- end }}
+        {{- if eq .Values.gateway.serviceType "NodePort" }}
+        patch:
+          type: StrategicMerge
+          value:
+            spec:
+              ports:
+                - port: 80
+                  nodePort: {{ .Values.gateway.nodePorts.http }}
+                - port: 443
+                  nodePort: {{ .Values.gateway.nodePorts.https }}
+        {{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: web
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" (dict "root" $ "app" "web") | nindent 4 }}
+  {{- with .Values.gateway.tls.clusterIssuer }}
+  annotations:
+    # cert-manager creates and renews the Secret named in the https listener.
+    cert-manager.io/cluster-issuer: {{ . }}
+  {{- end }}
+spec:
+  gatewayClassName: {{ .Values.gateway.className }}
+  infrastructure:
+    parametersRef:
+      group: gateway.envoyproxy.io
+      kind: EnvoyProxy
+      name: web-proxy
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: "*.{{ .Values.gateway.domain }}"
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: "*.{{ .Values.gateway.domain }}"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: {{ .Values.gateway.tls.secretName }}
+      allowedRoutes:
+        namespaces:
+          from: Same
+{{- end }}

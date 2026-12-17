@@ -1,0 +1,5 @@
+# Add to either environment on the kind cluster from platform/kind-cluster.yaml, which forwards
+# ports 80 and 443 of this machine to these node ports.
+gateway:
+  serviceType: NodePort
+  nodePorts: {http: 30080, https: 30443}

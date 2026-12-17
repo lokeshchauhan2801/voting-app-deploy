@@ -1,0 +1,133 @@
+# Defaults: small, for dev. Per-environment differences live in envs/*.yaml.
+
+# The two options on the vote page. Changing them restarts the vote Pods.
+poll:
+  optionA: Chai
+  optionB: Cold Coffee
+
+vote:
+  # Ignored while autoscaling is enabled.
+  replicas: 1
+  image: dockersamples/examplevotingapp_vote
+  tag: before
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 256Mi}
+  autoscaling:
+    enabled: false
+    minReplicas: 3
+    maxReplicas: 10
+    # Percentage of the CPU request, averaged over the Pods. Needs metrics-server.
+    targetCPU: 60
+  # Keeps all but one Pod running while nodes are drained. Only useful with two or more Pods.
+  pdb:
+    enabled: false
+  # A second vote Deployment that receives part of the traffic. Needs gateway.enabled.
+  canary:
+    enabled: false
+    replicas: 1
+    tag: after
+    # Percentage of requests. "x-canary: true" always reaches the canary.
+    weight: 10
+
+result:
+  replicas: 1
+  image: dockersamples/examplevotingapp_result
+  tag: before
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 256Mi}
+  pdb:
+    enabled: false
+
+worker:
+  replicas: 1
+  image: dockersamples/examplevotingapp_worker
+  # The image has no version tags, so the digest pins it.
+  tag: latest@sha256:c8a8571065479c12567e8e440836e543d185c678cd4781a32b100f71e8f39c86
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 256Mi}
+
+# Holds votes until a worker stores them.
+redis:
+  image: redis
+  tag: 7-alpine
+  resources:
+    requests: {cpu: 50m, memory: 32Mi}
+    limits: {memory: 128Mi}
+  # Keeps queued votes when the Pod restarts.
+  persistence:
+    enabled: false
+    size: 1Gi
+    storageClass: ""
+
+# A CloudNativePG Cluster: one primary, the other instances are streaming replicas.
+db:
+  instances: 1
+  image: ghcr.io/cloudnative-pg/postgresql
+  tag: 15-minimal-trixie
+  storage:
+    size: 1Gi
+    # Empty: use the cluster's default StorageClass.
+    storageClass: ""
+  # kubernetes.io/basic-auth Secret for the postgres user. Created outside the chart.
+  superuserSecret: db-superuser
+  # Commit a vote only when a replica has it too, so a failover loses nothing that was stored.
+  # Needs three or more instances: with two, losing the replica would stop all writes.
+  synchronous: false
+  # Leave the database in place on "helm uninstall" or when a release no longer contains it.
+  keep: false
+  # Database cluster that the "db" Service points at: "db", or restore.name after a restore.
+  active: db
+  # Builds a second database cluster from the backups of "db". See RUNBOOK.md.
+  restore:
+    enabled: false
+    name: db-restored
+    # For example "2026-12-17 12:00:00+00". Empty: the latest state in the backups.
+    targetTime: ""
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 512Mi}
+
+# Continuous backup of "db" to object storage. Needs the Barman Cloud plugin.
+backup:
+  enabled: false
+  # Six fields, the first is seconds.
+  schedule: "0 0 2 * * *"
+  retention: 7d
+  bucket: votes
+  # Secret with ACCESS_KEY_ID and ACCESS_SECRET_KEY. Created outside the chart.
+  credentialsSecret: backup-credentials
+  # Empty: the MinIO below. Otherwise the URL of an S3 service outside the cluster.
+  endpointURL: ""
+  minio:
+    enabled: true
+    # MinIO no longer publishes its own images, so these are Chainguard's, pinned by digest.
+    image: cgr.dev/chainguard/minio@sha256:3614fc2e165a6ac257b6481a0ce244522e3caeff331dae97ce80620cf1720486
+    clientImage: cgr.dev/chainguard/minio-client@sha256:691a77d4c8d07b48e5a3a7c5b0fb33345ac405c5dfc925ba2daeb6b55f117fc9
+    storage:
+      size: 2Gi
+      storageClass: ""
+    resources:
+      requests: {cpu: 50m, memory: 256Mi}
+      limits: {memory: 512Mi}
+
+# Gateway API front door: vote.<domain> and result.<domain>.
+gateway:
+  enabled: true
+  # GatewayClass, installed with Envoy Gateway and not part of this chart.
+  className: eg
+  domain: localtest.me
+  # Envoy proxy Pods. With two or more they also get a disruption budget.
+  replicas: 1
+  # ClusterIP (reach it with port-forward), NodePort or LoadBalancer.
+  serviceType: ClusterIP
+  # Fixed ports, for serviceType NodePort only.
+  nodePorts: {http: 30080, https: 30443}
+  tls:
+    secretName: web-tls
+    # cert-manager ClusterIssuer that fills secretName. Empty: create the Secret yourself.
+    clusterIssuer: selfsigned
+    # Answer plain HTTP with a redirect to HTTPS.
+    redirect: false

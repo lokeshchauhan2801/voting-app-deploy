@@ -12,7 +12,7 @@ up:
 	  --from-literal=POSTGRES_USER='$(DB_USER)' \
 	  --from-literal=POSTGRES_PASSWORD='$(DB_PASSWORD)' \
 	  --dry-run=client -o yaml | kubectl apply -f -
-	kubectl apply -R -f .
+	kubectl apply -f config -f data -f apps -f jobs
 	kubectl wait -n $(NS) --for=condition=Available deploy --all --timeout=300s
 
 status:

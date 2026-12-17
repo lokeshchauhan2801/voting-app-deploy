@@ -1,0 +1,10 @@
+# Small, and tries the next vote image as a canary. Everything else is the chart default.
+vote:
+  replicas: 1
+  tag: before
+  canary:
+    enabled: true
+result:
+  tag: before
+db:
+  instances: 1

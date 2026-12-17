@@ -1,0 +1,8 @@
+{{- with .Values.vote.canary }}
+{{- if .enabled }}
+{{- if not $.Values.gateway.enabled }}
+{{- fail "vote.canary.enabled needs gateway.enabled: the HTTPRoute splits the traffic" }}
+{{- end }}
+{{ include "voting-app.vote" (dict "root" $ "app" "vote-canary" "replicas" .replicas "tag" .tag) }}
+{{- end }}
+{{- end }}

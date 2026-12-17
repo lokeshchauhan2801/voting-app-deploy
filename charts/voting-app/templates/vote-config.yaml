@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vote-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" (dict "root" $ "app" "vote") | nindent 4 }}
+data:
+  {{- include "voting-app.voteConfig" . | nindent 2 }}

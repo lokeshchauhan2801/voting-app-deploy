@@ -1,0 +1,146 @@
+{{- with .Values.backup }}
+{{- if and .enabled .minio.enabled }}
+{{- $labels := dict "root" $ "app" "minio" }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: minio-data
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" $labels | nindent 4 }}
+  annotations:
+    # Never delete the backups together with the release.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .minio.storage.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .minio.storage.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minio
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" $labels | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: minio
+  template:
+    metadata:
+      labels:
+        {{- include "voting-app.podLabels" $labels | nindent 8 }}
+    spec:
+      {{- include "voting-app.podDefaults" (dict "app" "minio" "uid" 65532) | nindent 6 }}
+      containers:
+        - name: minio
+          image: {{ .minio.image }}
+          args: ["server", "/data"]
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom:
+                secretKeyRef: {name: {{ .credentialsSecret }}, key: ACCESS_KEY_ID}
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ .credentialsSecret }}, key: ACCESS_SECRET_KEY}
+          securityContext:
+            {{- include "voting-app.containerSecurity" $ | nindent 12 }}
+          ports:
+            - name: s3
+              containerPort: 9000
+          readinessProbe:
+            httpGet:
+              path: /minio/health/ready
+              port: s3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /minio/health/live
+              port: s3
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            {{- toYaml .minio.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: minio-data
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" $labels | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app: minio
+  ports:
+    - name: s3
+      port: 9000
+      targetPort: s3
+---
+# Creates the bucket after every install and upgrade; does nothing if it exists.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: minio-bucket
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" $labels | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app: minio-bucket
+        app.kubernetes.io/part-of: voting-app
+    spec:
+      restartPolicy: OnFailure
+      {{- include "voting-app.podDefaults" (dict "app" "minio-bucket" "uid" 65532) | nindent 6 }}
+      containers:
+        - name: mc
+          image: {{ .minio.clientImage }}
+          args: ["--config-dir", "/tmp", "mb", "--ignore-existing", "store/{{ .bucket }}"]
+          env:
+            - name: USER_ID
+              valueFrom:
+                secretKeyRef: {name: {{ .credentialsSecret }}, key: ACCESS_KEY_ID}
+            - name: USER_SECRET
+              valueFrom:
+                secretKeyRef: {name: {{ .credentialsSecret }}, key: ACCESS_SECRET_KEY}
+            - name: MC_HOST_store
+              value: http://$(USER_ID):$(USER_SECRET)@minio:9000
+          securityContext:
+            {{- include "voting-app.containerSecurity" $ | nindent 12 }}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}
+{{- end }}

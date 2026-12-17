@@ -1,0 +1,23 @@
+# Load for the autoscaler: 16 connections, as fast as vote answers, for three minutes.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vote-load
+  labels:
+    app: vote-load
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app: vote-load
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: fortio
+          image: fortio/fortio@sha256:516a4d9369652532ce85c1a7bb7893478fb8deb8f984df01d0a7cd7bcc3afeec
+          args: ["load", "-qps", "0", "-c", "16", "-t", "3m", "-allow-initial-errors", "http://vote/"]
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: "1", memory: 256Mi}
