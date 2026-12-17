@@ -1,7 +1,29 @@
+# Survives the loss of any one Pod or node.
 vote:
-  replicas: 3
   tag: after
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+  pdb:
+    enabled: true
 result:
   tag: after
+  replicas: 2
+  pdb:
+    enabled: true
+worker:
+  replicas: 2
+redis:
+  persistence:
+    enabled: true
 db:
   instances: 3
+  synchronous: true
+  keep: true
+backup:
+  enabled: true
+gateway:
+  replicas: 2
+  tls:
+    redirect: true

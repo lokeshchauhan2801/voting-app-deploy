@@ -10,6 +10,9 @@ metadata:
 spec:
   parentRefs:
     - name: web
+      {{- if .Values.gateway.tls.redirect }}
+      sectionName: https
+      {{- end }}
   hostnames:
     - vote.{{ .Values.gateway.domain }}
   rules:
@@ -61,10 +64,57 @@ metadata:
 spec:
   parentRefs:
     - name: web
+      {{- if .Values.gateway.tls.redirect }}
+      sectionName: https
+      {{- end }}
   hostnames:
     - result.{{ .Values.gateway.domain }}
   rules:
     - backendRefs:
         - name: result
           port: 80
+---
+# The result page starts with several requests that must all reach the same Pod.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: result-sticky
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" (dict "root" $ "app" "result") | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: result
+  loadBalancer:
+    type: ConsistentHash
+    consistentHash:
+      type: Cookie
+      cookie:
+        name: result-pod
+        ttl: 1h
+{{- if .Values.gateway.tls.redirect }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" (dict "root" $ "app" "web") | nindent 4 }}
+spec:
+  parentRefs:
+    - name: web
+      sectionName: http
+  hostnames:
+    - vote.{{ .Values.gateway.domain }}
+    - result.{{ .Values.gateway.domain }}
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+{{- end }}
 {{- end }}

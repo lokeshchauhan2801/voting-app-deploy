@@ -7,6 +7,12 @@ metadata:
     {{- include "voting-app.labels" (dict "root" $ "app" "result") | nindent 4 }}
 spec:
   replicas: {{ .Values.result.replicas }}
+  progressDeadlineSeconds: 120
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app: result
@@ -15,9 +21,12 @@ spec:
       labels:
         {{- include "voting-app.podLabels" (dict "app" "result") | nindent 8 }}
     spec:
+      {{- include "voting-app.podDefaults" (dict "app" "result" "uid" 1000) | nindent 6 }}
       containers:
         - name: result
           image: "{{ .Values.result.image }}:{{ .Values.result.tag }}"
+          securityContext:
+            {{- include "voting-app.containerSecurity" . | nindent 12 }}
           ports:
             - name: http
               containerPort: 80
@@ -26,6 +35,17 @@ spec:
               path: /
               port: http
             periodSeconds: 3
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 10
           resources:
             {{- toYaml .Values.result.resources | nindent 12 }}
 ---
@@ -44,3 +64,7 @@ spec:
     - name: http
       port: 80
       targetPort: http
+{{- if .Values.result.pdb.enabled }}
+---
+{{ include "voting-app.pdb" (dict "root" $ "app" "result") }}
+{{- end }}

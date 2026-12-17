@@ -1,26 +1,17 @@
-apiVersion: postgresql.cnpg.io/v1
-kind: Cluster
-metadata:
-  name: db
-  namespace: {{ .Release.Namespace }}
-  labels:
-    {{- include "voting-app.labels" (dict "root" $ "app" "db") | nindent 4 }}
-spec:
-  instances: {{ .Values.db.instances }}
-  imageName: "{{ .Values.db.image }}:{{ .Values.db.tag }}"
-  # With one instance a disruption budget would only block node drains.
-  enablePDB: {{ gt (int .Values.db.instances) 1 }}
-  # The app images always log in as postgres, so the superuser needs a known password.
-  enableSuperuserAccess: true
-  superuserSecret:
-    name: {{ .Values.db.superuserSecret }}
-  storage:
-    size: {{ .Values.db.storage.size }}
-    {{- with .Values.db.storage.storageClass }}
-    storageClass: {{ . }}
-    {{- end }}
-  resources:
-    {{- toYaml .Values.db.resources | nindent 4 }}
+{{- $restore := .Values.db.restore }}
+{{- if and $restore.enabled (not .Values.backup.enabled) }}
+{{- fail "db.restore.enabled needs backup.enabled: the backups are the source" }}
+{{- end }}
+{{- $known := list "db" }}
+{{- if $restore.enabled }}{{ $known = append $known $restore.name }}{{ end }}
+{{- if not (has .Values.db.active $known) }}
+{{- fail (printf "db.active is %q but this release only has: %s" .Values.db.active (join ", " $known)) }}
+{{- end }}
+{{ include "voting-app.dbCluster" (dict "root" $ "name" "db" "restore" false) }}
+{{- if $restore.enabled }}
+---
+{{ include "voting-app.dbCluster" (dict "root" $ "name" $restore.name "restore" true) }}
+{{- end }}
 ---
 # The app images connect to the host name "db". This Service always points at the primary.
 apiVersion: v1
@@ -33,7 +24,7 @@ metadata:
 spec:
   type: ClusterIP
   selector:
-    cnpg.io/cluster: db
+    cnpg.io/cluster: {{ .Values.db.active }}
     cnpg.io/instanceRole: primary
   ports:
     - name: postgres

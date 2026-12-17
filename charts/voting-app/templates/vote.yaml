@@ -1,1 +1,35 @@
-{{ include "voting-app.vote" (dict "root" $ "app" "vote" "replicas" .Values.vote.replicas "tag" .Values.vote.tag) }}
+{{- $args := dict "root" $ "app" "vote" "tag" .Values.vote.tag }}
+{{- if not .Values.vote.autoscaling.enabled }}
+{{- $_ := set $args "replicas" .Values.vote.replicas }}
+{{- end }}
+{{ include "voting-app.vote" $args }}
+{{- if .Values.vote.pdb.enabled }}
+---
+{{ include "voting-app.pdb" $args }}
+{{- end }}
+{{- with .Values.vote.autoscaling }}
+{{- if .enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: vote
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" $args | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: vote
+  minReplicas: {{ .minReplicas }}
+  maxReplicas: {{ .maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .targetCPU }}
+{{- end }}
+{{- end }}

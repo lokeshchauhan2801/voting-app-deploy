@@ -25,7 +25,9 @@ A poll with two options. People vote on one page and watch live results on anoth
 | `apps/` | vote and result (Deployment with NodePort), and worker (Deployment only) |
 | `jobs/` | Heartbeat every minute, database dump every 10 minutes |
 | `charts/voting-app/` | Helm chart for the whole app, see [Install with Helm](#install-with-helm) |
-| `envs/` | Helm values for dev and prod |
+| `envs/` | Helm values for dev and prod, and for local access on kind |
+| `platform/` | Installs what the chart needs; kind cluster definition |
+| `tests/` | Voter loop and load job for failure tests |
 
 There are two ways to install it. The plain manifests are the simplest; the Helm chart adds a replicated database, Gateway API routes with TLS, a canary and per-environment settings. Use one or the other in a namespace, not both.
 
@@ -132,14 +134,15 @@ This also deletes the Secret and all votes. To remove the cluster as well: `kind
 
 ## Install with Helm
 
-The cluster needs these first (versions are the ones tested, on Kubernetes v1.37.0):
+The chart needs metrics-server, Envoy Gateway, cert-manager, CloudNativePG and the Barman Cloud plugin. With Helm 4
+installed, this script installs all of them into the current kubectl context, in the right order:
 
-- Helm v4.3.3
-- [CloudNativePG](https://cloudnative-pg.io/) 1.31.0, which runs the database
-- [Envoy Gateway](https://gateway.envoyproxy.io/) v1.10.1 with a GatewayClass named `eg`
-- [cert-manager](https://cert-manager.io/) v1.21.3 with `--enable-gateway-api` and a ClusterIssuer named `selfsigned`
+```bash
+./platform/install.sh
+```
 
-Without the last two, add `--set gateway.enabled=false --set vote.canary.enabled=false`.
+It sets `--kubelet-insecure-tls` on metrics-server, which is for local clusters only. `platform/kind-cluster.yaml` is a
+three-node kind cluster for it; add `-f envs/kind-values.yaml` to the install command there.
 
 ```bash
 # The database password stays out of the chart. The sample images have postgres/postgres built in.
@@ -150,13 +153,25 @@ kubectl create secret generic db-superuser -n vote-app --type=kubernetes.io/basi
 helm upgrade --install vote charts/voting-app -n vote-app -f envs/dev-values.yaml --wait
 ```
 
-The command prints how to open the pages. Use `envs/prod-values.yaml` for prod:
+The command prints how to open the pages. For prod, create one more Secret and use `envs/prod-values.yaml`:
+
+```bash
+kubectl create secret generic backup-credentials -n vote-app \
+  --from-literal=ACCESS_KEY_ID=voting-backup --from-literal=ACCESS_SECRET_KEY="$(openssl rand -hex 20)"
+```
 
 | | dev | prod |
 |---|---|---|
-| vote replicas | 1, plus a canary that gets 10% of requests | 3 |
-| Database instances | 1 | 3 (one primary, two replicas) |
+| vote | 1 Pod, plus a canary that gets 10% of requests | 3 to 10 Pods, scaled on CPU |
+| result, worker, Gateway proxy | 1 Pod each | 2 Pods each |
+| Disruption budgets | none | vote, result, database, Gateway proxy |
+| Database | 1 instance | 3 instances, synchronous replication, kept on uninstall |
+| redis queue | in memory | on a volume |
+| Backups | none | continuous, with a daily base backup to MinIO |
+| HTTP | served | redirected to HTTPS |
 | vote and result image tag | `before` | `after` |
+
+The prod values pass lint and schema validation, but this version of them has not been run on a cluster yet.
 
 All settings are in `charts/voting-app/values.yaml`, and `values.schema.json` rejects wrong or misspelt ones.
 
@@ -172,13 +187,13 @@ helm rollback vote -n vote-app --wait
 A rollback restores the settings and images, not the votes. To keep a poll change, put it in the values file: the next
 upgrade without `--set` goes back to what the files say.
 
-`helm uninstall vote -n vote-app` also deletes the database and its volumes.
+`helm uninstall vote -n vote-app` also deletes the database and its volumes, unless `db.keep` is true as in prod.
 
 Object names are fixed because the images look for hosts called `db` and `redis`, so install one release per namespace.
 
 ## Known limitations
 
-The first two and the single db Pod apply to the plain manifests only; the chart stores votes on a PersistentVolume and has no backup or heartbeat job.
+The first two and the single db Pod apply to the plain manifests only; the chart stores votes on a PersistentVolume and has no heartbeat job.
 
 - **Votes are lost when the db Pod is replaced**, because it uses an `emptyDir` volume. It needs a PersistentVolumeClaim.
 - **Backups are not kept.** The dump is deleted with its Pod; the job only proves that dumping works.

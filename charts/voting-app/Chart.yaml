@@ -3,7 +3,7 @@ name: voting-app
 description: The voting app (vote, result, worker, redis) with a CloudNativePG database and Gateway API routes
 type: application
 # Chart version: raise it for every change to the chart (SemVer).
-version: 0.1.0
+version: 0.2.0
 # Version of the app the chart deploys by default. The images have no real version numbers.
 appVersion: "before"
 kubeVersion: ">=1.30.0-0"

@@ -1,4 +1,4 @@
-# Small, and tries the next vote image as a canary.
+# Small, and tries the next vote image as a canary. Everything else is the chart default.
 vote:
   replicas: 1
   tag: before
