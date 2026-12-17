@@ -1,0 +1,7 @@
+vote:
+  replicas: 3
+  tag: after
+result:
+  tag: after
+db:
+  instances: 3

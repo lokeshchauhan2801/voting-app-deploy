@@ -1,0 +1,114 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "voting-app values",
+  "type": "object",
+  "required": ["poll", "vote", "result", "worker", "redis", "db", "gateway"],
+  "additionalProperties": false,
+  "definitions": {
+    "name": { "type": "string", "minLength": 1 },
+    "resources": { "type": "object" }
+  },
+  "properties": {
+    "global": { "type": "object" },
+    "poll": {
+      "type": "object",
+      "required": ["optionA", "optionB"],
+      "additionalProperties": false,
+      "properties": {
+        "optionA": { "$ref": "#/definitions/name" },
+        "optionB": { "$ref": "#/definitions/name" }
+      }
+    },
+    "vote": {
+      "type": "object",
+      "required": ["replicas", "image", "tag"],
+      "additionalProperties": false,
+      "properties": {
+        "replicas": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "image": { "$ref": "#/definitions/name" },
+        "tag": { "$ref": "#/definitions/name" },
+        "resources": { "$ref": "#/definitions/resources" },
+        "canary": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "replicas": { "type": "integer", "minimum": 1, "maximum": 10 },
+            "tag": { "$ref": "#/definitions/name" },
+            "weight": { "type": "integer", "minimum": 0, "maximum": 100 }
+          }
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": ["replicas", "image", "tag"],
+      "additionalProperties": false,
+      "properties": {
+        "replicas": { "type": "integer", "minimum": 1 },
+        "image": { "$ref": "#/definitions/name" },
+        "tag": { "$ref": "#/definitions/name" },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "worker": {
+      "type": "object",
+      "required": ["replicas", "image", "tag"],
+      "additionalProperties": false,
+      "properties": {
+        "replicas": { "type": "integer", "minimum": 1 },
+        "image": { "$ref": "#/definitions/name" },
+        "tag": { "$ref": "#/definitions/name" },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "redis": {
+      "type": "object",
+      "required": ["image", "tag"],
+      "additionalProperties": false,
+      "properties": {
+        "image": { "$ref": "#/definitions/name" },
+        "tag": { "$ref": "#/definitions/name" },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "db": {
+      "type": "object",
+      "required": ["instances", "image", "tag", "superuserSecret"],
+      "additionalProperties": false,
+      "properties": {
+        "instances": { "type": "integer", "minimum": 1 },
+        "image": { "$ref": "#/definitions/name" },
+        "tag": { "$ref": "#/definitions/name" },
+        "superuserSecret": { "$ref": "#/definitions/name" },
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "size": { "$ref": "#/definitions/name" },
+            "storageClass": { "type": "string" }
+          }
+        },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "gateway": {
+      "type": "object",
+      "required": ["enabled"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "$ref": "#/definitions/name" },
+        "domain": { "$ref": "#/definitions/name" },
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "secretName": { "$ref": "#/definitions/name" },
+            "clusterIssuer": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

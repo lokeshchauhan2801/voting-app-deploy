@@ -24,6 +24,10 @@ A poll with two options. People vote on one page and watch live results on anoth
 | `data/` | redis and Postgres, each a Deployment with a ClusterIP Service |
 | `apps/` | vote and result (Deployment with NodePort), and worker (Deployment only) |
 | `jobs/` | Heartbeat every minute, database dump every 10 minutes |
+| `charts/voting-app/` | Helm chart for the whole app, see [Install with Helm](#install-with-helm) |
+| `envs/` | Helm values for dev and prod |
+
+There are two ways to install it. The plain manifests are the simplest; the Helm chart adds a replicated database, Gateway API routes with TLS, a canary and per-environment settings. Use one or the other in a namespace, not both.
 
 ## Prerequisites
 
@@ -60,7 +64,7 @@ kubectl create secret generic db-credentials -n vote-app \
   --from-literal=POSTGRES_PASSWORD=postgres
 
 # 3. Everything else
-kubectl apply -R -f .
+kubectl apply -f config -f data -f apps -f jobs
 kubectl wait -n vote-app --for=condition=Available deploy --all --timeout=300s
 ```
 
@@ -126,7 +130,55 @@ kubectl get all -A | grep vote        # should print nothing
 
 This also deletes the Secret and all votes. To remove the cluster as well: `kind delete cluster --name voting-app`.
 
+## Install with Helm
+
+The cluster needs these first (versions are the ones tested, on Kubernetes v1.37.0):
+
+- Helm v4.3.3
+- [CloudNativePG](https://cloudnative-pg.io/) 1.31.0, which runs the database
+- [Envoy Gateway](https://gateway.envoyproxy.io/) v1.10.1 with a GatewayClass named `eg`
+- [cert-manager](https://cert-manager.io/) v1.21.3 with `--enable-gateway-api` and a ClusterIssuer named `selfsigned`
+
+Without the last two, add `--set gateway.enabled=false --set vote.canary.enabled=false`.
+
+```bash
+# The database password stays out of the chart. The sample images have postgres/postgres built in.
+kubectl create namespace vote-app
+kubectl create secret generic db-superuser -n vote-app --type=kubernetes.io/basic-auth \
+  --from-literal=username=postgres --from-literal=password=postgres
+
+helm upgrade --install vote charts/voting-app -n vote-app -f envs/dev-values.yaml --wait
+```
+
+The command prints how to open the pages. Use `envs/prod-values.yaml` for prod:
+
+| | dev | prod |
+|---|---|---|
+| vote replicas | 1, plus a canary that gets 10% of requests | 3 |
+| Database instances | 1 | 3 (one primary, two replicas) |
+| vote and result image tag | `before` | `after` |
+
+All settings are in `charts/voting-app/values.yaml`, and `values.schema.json` rejects wrong or misspelt ones.
+
+Change the poll, then undo it:
+
+```bash
+helm upgrade vote charts/voting-app -n vote-app -f envs/dev-values.yaml \
+  --set poll.optionA=Samosa --set poll.optionB="Vada Pav" --wait
+helm history vote -n vote-app
+helm rollback vote -n vote-app --wait
+```
+
+A rollback restores the settings and images, not the votes. To keep a poll change, put it in the values file: the next
+upgrade without `--set` goes back to what the files say.
+
+`helm uninstall vote -n vote-app` also deletes the database and its volumes.
+
+Object names are fixed because the images look for hosts called `db` and `redis`, so install one release per namespace.
+
 ## Known limitations
+
+The first two and the single db Pod apply to the plain manifests only; the chart stores votes on a PersistentVolume and has no backup or heartbeat job.
 
 - **Votes are lost when the db Pod is replaced**, because it uses an `emptyDir` volume. It needs a PersistentVolumeClaim.
 - **Backups are not kept.** The dump is deleted with its Pod; the job only proves that dumping works.

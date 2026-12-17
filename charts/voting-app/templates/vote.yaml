@@ -1,0 +1,1 @@
+{{ include "voting-app.vote" (dict "root" $ "app" "vote" "replicas" .Values.vote.replicas "tag" .Values.vote.tag) }}

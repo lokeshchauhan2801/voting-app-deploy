@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: result
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" (dict "root" $ "app" "result") | nindent 4 }}
+spec:
+  replicas: {{ .Values.result.replicas }}
+  selector:
+    matchLabels:
+      app: result
+  template:
+    metadata:
+      labels:
+        {{- include "voting-app.podLabels" (dict "app" "result") | nindent 8 }}
+    spec:
+      containers:
+        - name: result
+          image: "{{ .Values.result.image }}:{{ .Values.result.tag }}"
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 3
+          resources:
+            {{- toYaml .Values.result.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: result
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" (dict "root" $ "app" "result") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app: result
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

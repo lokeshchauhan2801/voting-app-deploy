@@ -1,0 +1,16 @@
+{{ .Values.poll.optionA }} vs {{ .Values.poll.optionB }} is deployed to namespace {{ .Release.Namespace }}.
+{{ if .Values.gateway.enabled }}
+Reach it through the Gateway:
+
+  SVC=$(kubectl get svc -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-namespace={{ .Release.Namespace }},gateway.envoyproxy.io/owning-gateway-name=web -o name)
+  kubectl port-forward -n envoy-gateway-system $SVC 8888:80
+
+  Vote:    http://vote.{{ .Values.gateway.domain }}:8888
+  Results: http://result.{{ .Values.gateway.domain }}:8888
+{{ else }}
+Reach it with port-forward:
+
+  kubectl port-forward -n {{ .Release.Namespace }} svc/vote 8080:80
+  kubectl port-forward -n {{ .Release.Namespace }} svc/result 8081:80
+{{ end }}
+Database: kubectl get cluster db -n {{ .Release.Namespace }}

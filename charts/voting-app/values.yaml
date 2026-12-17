@@ -1,0 +1,70 @@
+# Defaults. Per-environment differences live in envs/*.yaml.
+
+# The two options on the vote page. Changing them restarts the vote Pods.
+poll:
+  optionA: Chai
+  optionB: Cold Coffee
+
+vote:
+  replicas: 1
+  image: dockersamples/examplevotingapp_vote
+  tag: before
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 256Mi}
+  # A second vote Deployment that receives part of the traffic. Needs gateway.enabled.
+  canary:
+    enabled: false
+    replicas: 1
+    tag: after
+    # Percentage of requests. "x-canary: true" always reaches the canary.
+    weight: 10
+
+result:
+  replicas: 1
+  image: dockersamples/examplevotingapp_result
+  tag: before
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 256Mi}
+
+worker:
+  replicas: 1
+  image: dockersamples/examplevotingapp_worker
+  tag: latest
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 256Mi}
+
+redis:
+  image: redis
+  tag: 7-alpine
+  resources:
+    requests: {cpu: 50m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
+# A CloudNativePG Cluster: one primary, the other instances are streaming replicas.
+db:
+  instances: 1
+  image: ghcr.io/cloudnative-pg/postgresql
+  tag: 15-minimal-trixie
+  storage:
+    size: 1Gi
+    # Empty: use the cluster's default StorageClass.
+    storageClass: ""
+  # kubernetes.io/basic-auth Secret for the postgres user. Created outside the chart, see README.md.
+  superuserSecret: db-superuser
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 512Mi}
+
+# Gateway API front door: vote.<domain> and result.<domain>.
+gateway:
+  enabled: true
+  # GatewayClass, installed with Envoy Gateway and not part of this chart.
+  className: eg
+  domain: localtest.me
+  tls:
+    secretName: web-tls
+    # cert-manager ClusterIssuer that fills secretName. Empty: create the Secret yourself.
+    clusterIssuer: selfsigned

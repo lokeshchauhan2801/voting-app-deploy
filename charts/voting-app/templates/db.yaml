@@ -1,0 +1,41 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: db
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" (dict "root" $ "app" "db") | nindent 4 }}
+spec:
+  instances: {{ .Values.db.instances }}
+  imageName: "{{ .Values.db.image }}:{{ .Values.db.tag }}"
+  # With one instance a disruption budget would only block node drains.
+  enablePDB: {{ gt (int .Values.db.instances) 1 }}
+  # The app images always log in as postgres, so the superuser needs a known password.
+  enableSuperuserAccess: true
+  superuserSecret:
+    name: {{ .Values.db.superuserSecret }}
+  storage:
+    size: {{ .Values.db.storage.size }}
+    {{- with .Values.db.storage.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+  resources:
+    {{- toYaml .Values.db.resources | nindent 4 }}
+---
+# The app images connect to the host name "db". This Service always points at the primary.
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "voting-app.labels" (dict "root" $ "app" "db") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    cnpg.io/cluster: db
+    cnpg.io/instanceRole: primary
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
